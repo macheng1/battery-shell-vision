@@ -1,0 +1,56 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 虚拟环境 / conda
+.venv/
+venv/
+env/
+.conda/
+conda-env/
+
+# 演示输出（只保留目录）
+outputs/*
+!outputs/.gitkeep
+
+# 模型权重 / 训练产物（体积大，不入库）
+*.pt
+*.pth
+*.ckpt
+*.onnx
+runs/
+lightning_logs/
+
+# 压缩包 / 安装包
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+Miniconda3-*.sh
+
+# 敏感信息
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+*.secret
+secrets.*
+credentials*
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
+nohup.out
+*.log

@@ -1,0 +1,28 @@
+# 电池壳视觉检测 — Python 依赖（建议在 conda 环境 battery-vision / Python 3.10 中安装）
+# 安装：pip install -r requirements.txt
+#
+# 最小演示（01_demo_infer.py）只需要前三个：opencv-python-headless、numpy、pillow
+# 网页界面（02_ui_gradio.py）需要 gradio
+# 训练阶段才需要 ultralytics、anomalib、torch
+
+# ---- 基础图像处理 ----
+opencv-python-headless>=4.8,<5
+numpy>=1.24,<3
+pillow>=9.5
+
+# ---- 简易网页界面 ----
+gradio>=4.0,<6
+
+# ---- 深度学习（训练阶段）----
+# PyTorch：pip 默认安装的 Linux 版本自带 CUDA 库，体积较大（数 GB）。
+#   - 没有 NVIDIA GPU：建议改装 CPU 版，体积小很多：
+#       pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   - 有 NVIDIA GPU：到 https://pytorch.org/get-started/locally/ 选择对应 CUDA 版本的安装命令。
+torch>=2.1
+
+# YOLO 检测/分割（有标注缺陷后使用）。注意：AGPL-3.0 许可。
+ultralytics>=8.2
+
+# 工业异常检测（缺陷样本少时，只用 OK 图训练）。Apache-2.0 许可。
+# 不同版本的命令行/配置写法有差异，建议安装后用 python -c "import anomalib; print(anomalib.__version__)" 记录版本。
+anomalib>=1.1,<3
