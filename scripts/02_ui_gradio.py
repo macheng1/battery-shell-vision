@@ -1,33 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-02_ui_gradio.py — 简易网页界面：上传一张电池壳图片，或用浏览器摄像头拍照 → 显示标注结果 + OK/NG（演示占位）得分。
-
-输入支持：
-  - 上传图片（拖拽 / 选择文件）
-  - 浏览器摄像头拍照（Gradio 的 webcam 来源，由浏览器通过 getUserMedia 调用摄像头，
-    服务端不打开 /dev/video0，也不需要 OpenCV 采集摄像头）
-  拍的是静态照片（单张抓拍），不做连续视频流检测。
-
-用法：
-  python scripts/02_ui_gradio.py
-  python scripts/02_ui_gradio.py --port 7860 --share      # --share 会生成公网临时链接（一般不需要）
-
-然后在本机浏览器打开 http://127.0.0.1:7860
-
-使用浏览器摄像头：
-  1. 在接有摄像头的那台电脑上打开 http://127.0.0.1:7860（localhost 下浏览器才允许免 HTTPS 调用摄像头；
-     用 http://<IP>:7860 远程访问时，浏览器通常会拦截 getUserMedia，需要 HTTPS）。
-  2. 浏览器弹出“是否允许使用摄像头”时选择允许。
-  3. 输入框切换到摄像头（webcam）来源 → 点击拍照（capture）→ 点击「开始检测」。
-  上传图片的方式仍然可用。
-
-如果是远程服务器（没有桌面），在自己电脑浏览器打开 http://<服务器IP>:7860 ，并放行防火墙端口。
-"""
+"""浏览器摄像头双视图实时演示，以及上传/抓拍单图检测。"""
 from __future__ import annotations
 
 import argparse
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -36,6 +14,72 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vision_core import PROJECT_ROOT, analyze_image, imread_unicode, list_images, result_to_text  # noqa: E402
+
+
+from live_inspection import Inspection
+
+
+def frame_quality(result, expected):
+    gray = result.images["gray"]
+    fg = result.images["foreground"]
+    contours, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None, "请放入电池壳"
+    contour = max(contours, key=cv2.contourArea)
+    x, y, w, h = cv2.boundingRect(contour)
+    height, width = gray.shape
+    area = cv2.contourArea(contour)
+    if not 0.04 <= area / gray.size <= 0.78 or min(x, y, width-x-w, height-y-h) < 3:
+        return None, "请让单个壳体完整入镜并占据画面中央"
+    rw, rh = cv2.minAreaRect(contour)[1]
+    ratio = max(rw, rh) / max(1, min(rw, rh))
+    if expected == "侧面":
+        if not 2 <= ratio <= 7 or area / max(1, rw*rh) < 0.65:
+            return None, "请横放壳体，完整展示侧面"
+    else:
+        perimeter = cv2.arcLength(contour, True)
+        center = (int(y+h/2), int(x+w/2))
+        if ratio > 1.35 or 4*np.pi*area / max(1, perimeter**2) < 0.65 or fg[center] != 0:
+            return None, "请将开口正对镜头，露出圆形口沿和内腔"
+    region = gray[y:y+h, x:x+w]
+    if cv2.Laplacian(region, cv2.CV_64F).var() < 25:
+        return None, "画面模糊，请固定镜头并重新对焦"
+    if np.mean(gray[fg > 0] >= 250) > 0.35:
+        return None, "壳体过曝，请调整照明"
+    return (x, y, w, h), ""
+
+
+def live_frame(frame, state):
+    if len(state.views) == 2:
+        return gr.skip(), state.status(""), state, "\n".join(state.history)
+    expected = "口部" if state.views else "侧面"
+    output = None
+    message = "等待摄像头"
+    if frame is not None:
+        bgr = cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+        # Force the operator's current view, then independently verify its geometry.
+        result = analyze_image(bgr, source_name=expected, max_side=800, use_yolo=False)
+        box, message = frame_quality(result, expected)
+        h, w = result.images["gray"].shape
+        output = cv2.resize(frame, (w, h))
+        if box:
+            x, y, bw, bh = box
+            cv2.rectangle(output, (x,y), (x+bw,y+bh), (0,180,220), 2)
+            for c in result.candidates[:50]:
+                cv2.rectangle(output, (c.x,c.y), (c.x+c.w,c.y+c.h), (240,60,40), 2)
+            evidence = f"{len(result.candidates)} 个候选区域，规则得分 {result.score:.2f}"
+            state.observe(box, result.verdict.startswith("NG"), time.monotonic(), evidence)
+            message = evidence if expected not in state.views else "请转动同一件壳体，将开口正对镜头"
+        else:
+            state.reset_streak()
+    else:
+        state.reset_streak()
+    return output, state.status(message), state, "\n".join(state.history)
+
+
+def next_piece(state):
+    state = Inspection(number=state.number + 1, history=state.history.copy())
+    return None, state.status("请放入下一件"), state, "\n".join(state.history)
 
 
 def run(image_rgb: np.ndarray, mm_per_px: float, use_yolo: bool):
@@ -52,41 +96,46 @@ def run(image_rgb: np.ndarray, mm_per_px: float, use_yolo: bool):
 def build_ui() -> gr.Blocks:
     examples = [[str(p)] for p in list_images(PROJECT_ROOT / "data" / "samples")]
     with gr.Blocks(title="电池壳视觉检测演示") as demo:
-        gr.Markdown(
-            "# 电池壳视觉检测 — 本地演示\n"
-            "上传电池壳图片（侧面或口部），**或用浏览器摄像头拍照**：输入框右上角切换到摄像头图标，"
-            "浏览器询问时允许使用摄像头，点击拍照，再点「开始检测」，"
-            "查看预处理后的标注结果和 **OK/NG（演示占位）**。\n\n"
-            "本页地址：`http://127.0.0.1:7860`。浏览器摄像头需要在**接有摄像头的这台电脑**上用 `localhost`/`127.0.0.1` 打开；"
-            "通过 `http://<IP>:7860` 远程访问时，浏览器通常会禁止调用摄像头（需 HTTPS）。\n\n"
-            "> 当前结果来自传统 OpenCV 方法（黑帽/顶帽 + 轮廓），**不是训练好的模型**，"
-            "只用于确认软件链路能跑通。后续接入 Anomalib / YOLO 后替换判决逻辑。"
-        )
-        with gr.Row():
-            with gr.Column():
-                # Gradio 4/5 支持 mirror_webcam；Gradio 6 已移除该参数，按版本兼容传入
-                image_kwargs = dict(
-                    label="输入（上传或摄像头）",
-                    type="numpy",
-                    sources=["upload", "webcam"],
-                )
-                try:
-                    import inspect
-                    if "mirror_webcam" in inspect.signature(gr.Image.__init__).parameters:
-                        image_kwargs["mirror_webcam"] = False
-                except Exception:
-                    pass
-                inp = gr.Image(**image_kwargs)
-                mpp = gr.Number(label="像素当量 mm/px（标定后填写，0 = 不换算）", value=0)
-                yolo = gr.Checkbox(label="尝试 YOLO（仅当 models/ 下有本地权重）", value=True)
-                btn = gr.Button("开始检测", variant="primary")
-                if examples:
-                    gr.Examples(examples=examples, inputs=inp, label="样例图片")
-            with gr.Column():
-                out_anno = gr.Image(label="标注结果")
-                out_heat = gr.Image(label="得分图（热力图，越红响应越强）")
-                out_text = gr.Textbox(label="结果说明", lines=14)
-        btn.click(run, inputs=[inp, mpp, yolo], outputs=[out_anno, out_heat, out_text])
+        gr.Markdown("# 电池壳视觉检测")
+        with gr.Tab("实时双视图检测"):
+            gr.Markdown("开启摄像头，将单个电池壳放在纯色暗背景上。先展示侧面，提示后再将同一件的开口转向镜头。"
+                        "系统连续取帧，两个视图都完成后模拟放行或剔除。当前使用外形与缺陷响应规则，尚未验证工业检测精度。")
+            session = gr.State(Inspection())
+            with gr.Row():
+                camera = gr.Image(sources=["webcam"], streaming=True, type="numpy", label="实时摄像头")
+                marked = gr.Image(label="当前检测画面")
+            status = gr.Textbox(label="工件判定", value=Inspection().status("请开启摄像头"))
+            advance = gr.Button("下一件")
+            history = gr.Textbox(label="最近完成的工件（本次会话）")
+            outputs = [marked, status, session, history]
+            camera.stream(live_frame, [camera, session], outputs, concurrency_id="inspection", concurrency_limit=1)
+            advance.click(next_piece, session, outputs, concurrency_id="inspection", concurrency_limit=1)
+        with gr.Tab("单图检测"):
+            with gr.Row():
+                with gr.Column():
+                    # Gradio 4/5 支持 mirror_webcam；Gradio 6 已移除该参数，按版本兼容传入
+                    image_kwargs = dict(
+                        label="输入（上传或摄像头）",
+                        type="numpy",
+                        sources=["upload", "webcam"],
+                    )
+                    try:
+                        import inspect
+                        if "mirror_webcam" in inspect.signature(gr.Image.__init__).parameters:
+                            image_kwargs["mirror_webcam"] = False
+                    except Exception:
+                        pass
+                    inp = gr.Image(**image_kwargs)
+                    mpp = gr.Number(label="像素当量 mm/px（标定后填写，0 = 不换算）", value=0)
+                    yolo = gr.Checkbox(label="尝试 YOLO（仅当 models/ 下有本地权重）", value=True)
+                    btn = gr.Button("开始检测", variant="primary")
+                    if examples:
+                        gr.Examples(examples=examples, inputs=inp, label="样例图片")
+                with gr.Column():
+                    out_anno = gr.Image(label="标注结果")
+                    out_heat = gr.Image(label="得分图（热力图，越红响应越强）")
+                    out_text = gr.Textbox(label="结果说明", lines=14)
+            btn.click(run, inputs=[inp, mpp, yolo], outputs=[out_anno, out_heat, out_text])
     return demo
 
 

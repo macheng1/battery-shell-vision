@@ -327,3 +327,9 @@ python scripts/02_ui_gradio.py
 - **`CondaToSNonInteractiveError`**：见「国内服务器注意」第 3 条，脚本会自动处理；手动可执行 `conda tos accept ...`。
 - **`conda create` 停在 `Collecting package metadata` 很久**：不要用 conda-forge；或直接 `bash scripts/install_centos8.sh --pip-only`。
 - **运行脚本报 `SyntaxError: future feature annotations is not defined`**：用的是系统 Python 3.6，先激活 `battery-vision` 或 `.venv`。
+
+## 实时双视图演示
+
+通过 HTTPS 或 localhost 打开网页，进入「实时双视图检测」并允许浏览器摄像头。固定镜头与照明，在暗色纯背景上每次只放一件。先呈现完整侧面，锁定后将同一件的开口正对镜头。程序持续接收浏览器视频帧；画面通过外形、清晰度与过曝检查，且连续三个处理帧位置与判定一致，才记录该视图。两面完成后，任一面疑似 NG 则模拟剔除，两面均 OK 则模拟放行。点击「下一件」复位，未完成的工件不会计入最近记录。原上传/拍照入口保留在「单图检测」。
+
+当前没有用于确认工件身份的训练模型，外形相近的物体可能通过规则；操作者负责确保两次展示的是同一个工件。实时模式仅作外观规则演示，不进行毫米级合格判定，也不向 PLC 发信号。停止采集请使用摄像头组件的停止按钮或关闭页面。
