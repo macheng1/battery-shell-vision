@@ -177,6 +177,8 @@ class Candidate:
     area_px: int
     kind: str          # "暗斑(砂眼/孔洞类)" 或 "亮纹(划伤/反光类)"
     strength: float    # 与背景的灰度差（0~255）
+    outline: List[List[int]] = field(default_factory=list)
+    closed: bool = True
 
 
 @dataclass
@@ -236,8 +238,12 @@ def extract_candidates(
                 continue
             x, y = int(stats[i, cv2.CC_STAT_LEFT]), int(stats[i, cv2.CC_STAT_TOP])
             w, h = int(stats[i, cv2.CC_STAT_WIDTH]), int(stats[i, cv2.CC_STAT_HEIGHT])
-            strength = float(resp[labels == i].max())
-            candidates.append(Candidate(x, y, w, h, area, kind, strength))
+            component = (labels[y:y+h, x:x+w] == i).astype(np.uint8)
+            strength = float(cv2.minMaxLoc(resp[y:y+h, x:x+w], mask=component)[1])
+            contours, _ = cv2.findContours(component, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE,
+                                           offset=(x, y))
+            outline = cv2.approxPolyDP(max(contours, key=cv2.contourArea), 0.7, True)
+            candidates.append(Candidate(x, y, w, h, area, kind, strength, outline.reshape(-1, 2).tolist()))
             mask_all[labels == i] = 255
     # 按强度从大到小
     candidates.sort(key=lambda c: c.strength, reverse=True)
@@ -351,7 +357,10 @@ def edge_burr_candidates(fg: np.ndarray, min_dev_px: float = 6.0) -> List[Candid
         pad = 6
         x, y = max(0, x - pad), max(0, y - pad)
         strength = float(min(255.0, np.abs(dev_px[g]).max() * 8))
-        out.append(Candidate(x, y, w + 2 * pad, h + 2 * pad, int(len(g)), "边缘毛边/缺口(轮廓偏离)", strength))
+        closed = len(g) == n
+        outline = cv2.approxPolyDP(gp, 0.7, closed).reshape(-1, 2).astype(int).tolist()
+        out.append(Candidate(x, y, w + 2 * pad, h + 2 * pad, len(g),
+                             "边缘毛边/缺口(轮廓偏离)", strength, outline, closed))
     return out
 
 
@@ -421,16 +430,13 @@ def analyze_image(
     cv2.drawContours(annotated, contours, -1, (255, 255, 0), 2)
     if box is not None:
         cv2.polylines(annotated, [box], True, (255, 0, 255), 2)
-    # 缺陷候选框：暗斑红色，亮纹橙色
+    # 红线贴合候选区域，口沿异常仅描出偏离段
     texts = []
     for idx, c in enumerate(candidates[:50], start=1):
-        if c.kind.startswith("暗"):
-            color = (0, 0, 255)
-        elif c.kind.startswith("亮"):
-            color = (0, 165, 255)
-        else:
-            color = (255, 0, 255)  # 边缘毛边
-        cv2.rectangle(annotated, (c.x, c.y), (c.x + c.w, c.y + c.h), color, 2)
+        color = (36, 36, 245)
+        if c.outline:
+            cv2.polylines(annotated, [np.asarray(c.outline, dtype=np.int32)], c.closed,
+                          color, 2, cv2.LINE_AA)
         texts.append((str(idx), (c.x, max(0, c.y - 20)), 18, color))
     for (x, y, w, h, cls, conf) in yolo_boxes:
         cv2.rectangle(annotated, (x, y), (x + w, y + h), (0, 255, 0), 2)

@@ -23,13 +23,24 @@ function clean() {
   el("status").textContent = "等待检测";
   el("pulse").textContent = "摄像头已停止";
 }
-function draw(canvas, boxes) {
+function draw(canvas, boxes, outlines = []) {
   const ctx = canvas.getContext("2d");
   ctx.lineWidth = 3;
   ctx.font = "15px sans-serif";
   boxes.forEach(([name,x,y,w,h], i) => {
-    ctx.strokeStyle = ctx.fillStyle = i ? "#ff782c" : "#26bfff";
-    ctx.strokeRect(x,y,w,h);
+    ctx.lineWidth = i ? 2 : 3;
+    ctx.strokeStyle = ctx.fillStyle = i ? "#f5222d" : "#26bfff";
+    const path = outlines[i-1];
+    if (i && path?.points.length) {
+      ctx.beginPath();
+      const [first, ...rest] = path.points;
+      ctx.moveTo(first[0], first[1]);
+      for (const [px, py] of rest) ctx.lineTo(px, py);
+      if (path.closed) ctx.closePath();
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(x,y,w,h);
+    }
     ctx.fillText(i ? String(i) : name, x, Math.max(16,y-3));
   });
 }
@@ -100,13 +111,13 @@ async function loop(version) {
     token = r.token; frames++;
     const latency = Math.round(performance.now()-started);
     overlay.width = canvas.width; overlay.height = canvas.height;
-    draw(overlay,r.boxes);
+    draw(overlay,r.boxes,r.outlines);
     clearTimeout(expiry);
     expiry = setTimeout(() => overlay.getContext("2d").clearRect(0,0,overlay.width,overlay.height),1200);
     el("pulse").textContent = "已分析 " + frames + " 帧 · 最近一帧 " + latency + " ms";
     el("status").textContent = r.status.replace(/第 1 件/g,"第 "+piece+" 件");
     if (r.locked) {
-      draw(canvas,r.boxes);
+      draw(canvas,r.boxes,r.outlines);
       captures[r.view] = {image:canvas.toDataURL("image/jpeg",0.78), message:r.message, ng:r.views[r.view][0]};
       if (r.done) {
         const ng = Object.values(captures).some(v => v.ng);

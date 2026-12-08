@@ -48,14 +48,16 @@ def process(data, state):
     result = analyze_image(bgr, source_name=view, max_side=1024, use_yolo=False)
     box, message = frame_quality(result, view)
     boxes = []
+    outlines = []
     if box:
         boxes.append(["壳体", *box])
         boxes.extend([c.kind, c.x, c.y, c.w, c.h] for c in result.candidates[:50])
+        outlines = [{"points": c.outline, "closed": c.closed} for c in result.candidates[:50]]
         message = f"{len(result.candidates)} 个候选区域，规则得分 {result.score:.2f}"
         state.observe(box, result.verdict.startswith("NG"), time.monotonic(), message)
     else:
         state.reset_streak()
-    return dict(view=view, boxes=boxes, status=state.status(message), locked=view in state.views,
+    return dict(view=view, boxes=boxes, outlines=outlines, status=state.status(message), locked=view in state.views,
                 views=state.views, done=len(state.views) == 2, token=pack(state), message=message)
 
 
