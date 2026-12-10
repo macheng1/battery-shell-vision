@@ -45,6 +45,11 @@ id_rsa*
 secrets.*
 credentials*
 
+# C++ / Qt 桌面框架构建目录
+desktop/build/
+desktop/out/
+CMakeUserPresets.json
+
 # 编辑器 / 系统
 .DS_Store
 Thumbs.db

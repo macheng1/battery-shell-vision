@@ -4,6 +4,8 @@
 输入为 **离线图片** 或 **浏览器摄像头拍照**（网页界面 Gradio，端口 **7860**），输出标注结果图、热力图、候选缺陷框、外形长度和 OK/NG。
 相机与 PLC（在线气动剔除）在当前阶段以**模拟**方式处理；当前算法是传统 **OpenCV 演示占位**，正式算法路线：**Anomalib → YOLO → 产线集成**。
 
+`desktop/` 是另建的 **C++ / Qt** 工控桌面框架（采集、算法、判决、PLC、HMI、追溯的接口桩）。它不改变本页 Python 脚本。构建与限制见 [desktop/README.md](desktop/README.md)。
+
 ## 文档索引
 
 | 文档 | 内容 |
@@ -12,6 +14,7 @@
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | 需求规格：缺陷表（A1/A2/A3）、输入输出、接口假设、环境约束、安装与运行验收清单 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架构说明：数据流、模块职责、部署视图、后续扩展点 |
 | [README.md](README.md) | 本文件：安装、运行、常见问题 |
+| [desktop/README.md](desktop/README.md) | C++ / Qt 桌面框架：Windows 构建、分层桩接口。不替代本页的 Python 演示 |
 
 > **演示占位 ≠ 验收**：当前所有 OK/NG 都来自传统 OpenCV 方法，统一标注「演示占位」，
 > **不能作为检出率 ≥98% / 误剔率 ≤2% 的验收依据**。目标缺陷规格：A1 砂眼/孔洞 0.3 mm × 0.3 mm；
